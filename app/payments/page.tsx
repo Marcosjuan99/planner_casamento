@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
-import { addInstallment, addPayment, deleteInstallment, updateInstallment } from "@/lib/actions";
+import { addInstallment, addPayment, deleteInstallment, deletePayment, updateInstallment, updatePayment } from "@/lib/actions";
 import { isInstallmentDueSoon, isInstallmentOverdue, money } from "@/lib/finance";
 import { getDashboardData } from "@/lib/queries";
 import { InstallmentStatusBadge, StatusBadge } from "@/components/ui";
@@ -209,13 +209,30 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           {payments.length || paidInstallments.length ? <>
             {payments.map((payment) => (
             <div key={payment.id} className="flex flex-col gap-2 rounded-2xl bg-slate-50 px-4 py-3 md:flex-row md:items-center md:justify-between">
-              <div>
-                <p className="font-medium text-slate-800">{payment.itemName}</p>
-                <p className="text-sm text-slate-500">{payment.description ?? "Pagamento avulso"}</p>
-              </div>
-              <div className="text-right">
-                <p className="font-semibold text-slate-900">{money(payment.amount)}</p>
-                <p className="text-xs text-slate-500">{new Date(payment.date).toLocaleDateString("pt-BR")}</p>
+              <form action={updatePayment} className="grid flex-1 gap-3 md:grid-cols-[minmax(10rem,1fr)_minmax(10rem,1fr)_8rem_10rem_auto] md:items-end">
+                <input type="hidden" name="id" value={payment.id} />
+                <label className="grid gap-1 text-xs text-slate-500">
+                  Item
+                  <select name="itemId" defaultValue={payment.itemId} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800">
+                    {items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs text-slate-500">
+                  Descrição
+                  <input name="description" defaultValue={payment.description ?? ""} placeholder="Pagamento avulso" className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800" />
+                </label>
+                <label className="grid gap-1 text-xs text-slate-500">
+                  Valor
+                  <input name="amount" defaultValue={(payment.amount / 100).toFixed(2).replace(".", ",")} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800" required />
+                </label>
+                <label className="grid gap-1 text-xs text-slate-500">
+                  Data
+                  <input name="date" type="date" defaultValue={new Date(payment.date).toISOString().slice(0, 10)} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800" required />
+                </label>
+                <button type="submit" className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white">Salvar</button>
+              </form>
+              <div className="md:pl-3">
+                <ConfirmDeleteButton action={deletePayment.bind(null, payment.id)} itemName={`o pagamento de “${payment.itemName}”`} />
               </div>
             </div>
             ))}

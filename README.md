@@ -23,6 +23,12 @@ npm run dev
 
 Abra http://localhost:3000.
 
+Ao alterar o schema do Prisma, sincronize novamente o banco SQLite local antes de iniciar a aplicacao:
+
+```bash
+npx prisma db push --schema=prisma/schema.prisma
+```
+
 ## Deploy
 
 Consulte [DEPLOYMENT.md](DEPLOYMENT.md) para configurar GitHub, Vercel e as variaveis do banco PostgreSQL. Nao publique arquivos `.env` nem credenciais.

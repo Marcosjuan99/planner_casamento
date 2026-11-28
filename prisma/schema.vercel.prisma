@@ -108,6 +108,7 @@ model Payment {
   id          String   @id @default(cuid())
   itemId      String
   item        Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  materialId  String?  @unique
   amount      Int
   date        DateTime
   description String?
@@ -138,6 +139,7 @@ model Material {
   estimatedValue Int       @default(0)
   actualValue    Int       @default(0)
   status         String    @default("Não comprado")
+  paymentCreated Boolean   @default(false)
   dueDate        DateTime?
   whereToBuy     String?
   notes          String?

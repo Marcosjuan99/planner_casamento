@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import type { Material, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 function parseMoney(value: FormDataEntryValue | null) {
@@ -37,6 +38,28 @@ function addMonths(date: Date, months: number) {
   const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate();
   result.setUTCDate(Math.min(day, lastDay));
   return result;
+}
+
+async function createMaterialPayment(transaction: Prisma.TransactionClient, material: Material) {
+  const amount = material.actualValue || material.estimatedValue;
+  if (amount <= 0) return false;
+
+  await transaction.payment.upsert({
+    where: { materialId: material.id },
+    update: {},
+    create: {
+      itemId: material.itemId,
+      materialId: material.id,
+      amount,
+      date: new Date(),
+      description: material.name,
+    },
+  });
+  await transaction.material.update({
+    where: { id: material.id },
+    data: { paymentCreated: true },
+  });
+  return true;
 }
 
 export async function createCategory(formData: FormData) {
@@ -309,6 +332,13 @@ export async function updateItem(formData: FormData) {
     });
     const existingIds = new Set(existingMaterials.map((material) => material.id));
     const submittedExistingIds = materialRows.filter((material) => existingIds.has(material.id)).map((material) => material.id);
+    const removedIds = existingMaterials.filter((material) => !submittedExistingIds.includes(material.id)).map((material) => material.id);
+    if (removedIds.length) {
+      await transaction.payment.updateMany({
+        where: { materialId: { in: removedIds } },
+        data: { materialId: null },
+      });
+    }
     if (hasMaterials) {
       await transaction.material.deleteMany({
         where: { itemId: id, id: { notIn: submittedExistingIds } },
@@ -508,24 +538,32 @@ export async function addMaterial(formData: FormData) {
   const name = String(formData.get("name") || "").trim();
   if (!itemId || !name) return;
 
-  await prisma.material.create({
-    data: {
-      itemId,
-      name,
-      quantity: Number(formData.get("quantity") || 1),
-      unit: String(formData.get("unit") || "") || null,
-      estimatedValue: parseMoney(formData.get("estimatedValue")),
-      actualValue: parseMoney(formData.get("actualValue")),
-      status: String(formData.get("status") || "Não comprado"),
-      dueDate: toDate(formData.get("dueDate")),
-      whereToBuy: String(formData.get("whereToBuy") || "") || null,
-      notes: String(formData.get("notes") || "") || null,
-    },
+  const status = String(formData.get("status") || "Não comprado");
+  await prisma.$transaction(async (transaction) => {
+    const material = await transaction.material.create({
+      data: {
+        itemId,
+        name,
+        quantity: Number(formData.get("quantity") || 1),
+        unit: String(formData.get("unit") || "") || null,
+        estimatedValue: parseMoney(formData.get("estimatedValue")),
+        actualValue: parseMoney(formData.get("actualValue")),
+        status,
+        dueDate: toDate(formData.get("dueDate")),
+        whereToBuy: String(formData.get("whereToBuy") || "") || null,
+        notes: String(formData.get("notes") || "") || null,
+      },
+    });
+
+    if (status === "Comprado") {
+      await createMaterialPayment(transaction, material);
+    }
   });
 
   revalidatePath(`/items/${itemId}`);
   revalidatePath("/dashboard");
   revalidatePath("/reports");
+  revalidatePath("/payments");
 }
 
 export async function updateMaterial(formData: FormData) {
@@ -537,25 +575,36 @@ export async function updateMaterial(formData: FormData) {
   const status = String(formData.get("status") || "Não comprado");
   if (!id || !name || !Number.isFinite(quantity) || quantity <= 0 || estimatedValue < 0 || actualValue < 0) return;
 
-  const material = await prisma.material.findUnique({ where: { id } });
+  const material = await prisma.$transaction(async (transaction) => {
+    const existingMaterial = await transaction.material.findUnique({ where: { id } });
+    if (!existingMaterial) return null;
+
+    const updatedMaterial = await transaction.material.update({
+      where: { id },
+      data: {
+        name,
+        quantity,
+        unit: String(formData.get("unit") || "") || null,
+        estimatedValue,
+        actualValue,
+        status,
+        dueDate: toDate(formData.get("dueDate")),
+        whereToBuy: String(formData.get("whereToBuy") || "") || null,
+        notes: String(formData.get("notes") || "") || null,
+      },
+    });
+
+    if (status === "Comprado" && !existingMaterial.paymentCreated) {
+      await createMaterialPayment(transaction, updatedMaterial);
+    }
+
+    return updatedMaterial;
+  });
   if (!material) return;
 
-  await prisma.material.update({
-    where: { id },
-    data: {
-      name,
-      quantity,
-      unit: String(formData.get("unit") || "") || null,
-      estimatedValue,
-      actualValue,
-      status,
-      dueDate: toDate(formData.get("dueDate")),
-      whereToBuy: String(formData.get("whereToBuy") || "") || null,
-      notes: String(formData.get("notes") || "") || null,
-    },
-  });
   revalidatePath(`/items/${material.itemId}`);
   revalidatePath("/items");
+  revalidatePath("/payments");
   revalidatePath("/dashboard");
   revalidatePath("/reports");
 }
@@ -597,6 +646,35 @@ export async function deletePayment(id: string) {
   revalidatePath(`/items/${payment.itemId}`);
   revalidatePath("/payments");
   revalidatePath("/dashboard");
+  revalidatePath("/reports");
+}
+
+export async function updatePayment(formData: FormData) {
+  const id = String(formData.get("id") || "");
+  const itemId = String(formData.get("itemId") || "");
+  const amount = parseMoney(formData.get("amount"));
+  const date = toDate(formData.get("date"));
+  if (!id || !itemId || amount <= 0 || !date) return;
+
+  const payment = await prisma.payment.findUnique({ where: { id } });
+  if (!payment) return;
+
+  await prisma.payment.update({
+    where: { id },
+    data: {
+      itemId,
+      materialId: payment.itemId === itemId ? undefined : null,
+      amount,
+      date,
+      description: String(formData.get("description") || "").trim() || null,
+    },
+  });
+
+  revalidatePath(`/items/${payment.itemId}`);
+  revalidatePath(`/items/${itemId}`);
+  revalidatePath("/payments");
+  revalidatePath("/dashboard");
+  revalidatePath("/reports");
 }
 
 export async function deleteInstallment(id: string) {
@@ -613,7 +691,10 @@ export async function deleteMaterial(id: string) {
   const material = await prisma.material.findUnique({ where: { id } });
   if (!material) return;
 
-  await prisma.material.delete({ where: { id } });
+  await prisma.$transaction([
+    prisma.payment.updateMany({ where: { materialId: id }, data: { materialId: null } }),
+    prisma.material.delete({ where: { id } }),
+  ]);
   revalidatePath(`/items/${material.itemId}`);
   revalidatePath("/items");
   revalidatePath("/dashboard");
