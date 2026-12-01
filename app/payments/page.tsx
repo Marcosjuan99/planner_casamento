@@ -209,18 +209,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           {payments.length || paidInstallments.length ? <>
             {payments.map((payment) => (
             <div key={payment.id} className="flex flex-col gap-2 rounded-2xl bg-slate-50 px-4 py-3 md:flex-row md:items-center md:justify-between">
-              <form action={updatePayment} className="grid flex-1 gap-3 md:grid-cols-[minmax(10rem,1fr)_minmax(10rem,1fr)_8rem_10rem_auto] md:items-end">
+              <div className="flex-1">
+                <p className="font-medium text-slate-800">{payment.itemName}</p>
+                <p className="text-sm text-slate-500">{payment.description ?? "Pagamento avulso"}</p>
+              </div>
+              <form action={updatePayment} className="grid gap-3 md:grid-cols-[8rem_10rem_auto] md:items-end">
                 <input type="hidden" name="id" value={payment.id} />
-                <label className="grid gap-1 text-xs text-slate-500">
-                  Item
-                  <select name="itemId" defaultValue={payment.itemId} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800">
-                    {items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                  </select>
-                </label>
-                <label className="grid gap-1 text-xs text-slate-500">
-                  Descrição
-                  <input name="description" defaultValue={payment.description ?? ""} placeholder="Pagamento avulso" className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800" />
-                </label>
                 <label className="grid gap-1 text-xs text-slate-500">
                   Valor
                   <input name="amount" defaultValue={(payment.amount / 100).toFixed(2).replace(".", ",")} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800" required />

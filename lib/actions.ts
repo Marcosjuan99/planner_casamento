@@ -651,27 +651,19 @@ export async function deletePayment(id: string) {
 
 export async function updatePayment(formData: FormData) {
   const id = String(formData.get("id") || "");
-  const itemId = String(formData.get("itemId") || "");
   const amount = parseMoney(formData.get("amount"));
   const date = toDate(formData.get("date"));
-  if (!id || !itemId || amount <= 0 || !date) return;
+  if (!id || amount <= 0 || !date) return;
 
   const payment = await prisma.payment.findUnique({ where: { id } });
   if (!payment) return;
 
   await prisma.payment.update({
     where: { id },
-    data: {
-      itemId,
-      materialId: payment.itemId === itemId ? undefined : null,
-      amount,
-      date,
-      description: String(formData.get("description") || "").trim() || null,
-    },
+    data: { amount, date },
   });
 
   revalidatePath(`/items/${payment.itemId}`);
-  revalidatePath(`/items/${itemId}`);
   revalidatePath("/payments");
   revalidatePath("/dashboard");
   revalidatePath("/reports");

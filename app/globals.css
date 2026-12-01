@@ -34,6 +34,18 @@ textarea {
   font: inherit;
 }
 
+button:not(:disabled),
+a[href],
+select:not(:disabled),
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+summary,
+[role="button"]:not([aria-disabled="true"]),
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
+  cursor: pointer;
+}
+
 ::selection {
   background: rgba(244, 114, 182, 0.2);
 }
